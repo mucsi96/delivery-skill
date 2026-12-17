@@ -1,11 +1,11 @@
 ---
 name: delivery
-description: CI, hosting, versioning and deployment contract for full-stack apps with a Rust API, a static React/Vite SPA, shipped with GitHub Actions to GHCR, Kubernetes (Helm) and Azure Storage. Use when adding or changing anything under .github/ (workflows, Dependabot), scripts/ (deploy, kubeconfig, pod, install, client preparation), Dockerfiles, rust-toolchain.toml, .nvmrc, the Podman test pod, the end-to-end suite in test/, Helm releases, Azure Storage static hosting, Key Vault secrets, release tags or image publishing. Also use when setting up a deployable component (server, client) for the first time, and when reviewing a PR for build, release or deploy regressions.
+description: CI, hosting, versioning and deployment contract for full-stack apps with a containerized API and a static SPA, shipped with GitHub Actions to GHCR, Kubernetes (Helm) and Azure Storage. Use when adding or changing anything under .github/ (workflows, Dependabot), scripts/ (deploy, kubeconfig, pod, install, client preparation), Dockerfiles, toolchain version files, the Podman test pod, the end-to-end suite in test/, Helm releases, Azure Storage static hosting, Key Vault secrets, release tags or image publishing. Also use when setting up a deployable component (server, client) for the first time, and when reviewing a PR for build, release or deploy regressions.
 ---
 
 # Delivery
 
-This skill is the complete contract for how an app is built, tested, versioned, hosted and deployed. The deployable parts are a Rust/Tokio API in `server/`, and a React + Vite SPA in `client/`. Parts marked *optional* apply only when the repo has that component.
+This skill is the complete contract for how an app is built, tested, versioned, hosted and deployed. The deployable parts are an API in `server/`, shipped as a container image, and a static SPA in `client/`. Parts marked *optional* apply only when the repo has that component.
 
 Ready-to-copy starting points live in `templates/` next to this file. Copy them, replace the placeholder `my-app` with the repository name and `OWNER` with the GitHub owner, fill in the parts that depend on the code (binary name, env vars, mocks), delete optional parts the repo doesn't have, and keep every rule below. Don't write delivery files from scratch.
 
@@ -37,17 +37,17 @@ build-<mock>-image ─┘ (optional)    publish-client ─┴─► deploy
 - **Permissions.** The workflow sets `permissions: contents: read`. A job adds more only when it needs it: `packages: write` and `contents: write` to publish, `id-token: write` to deploy.
 - **Concurrency.** The workflow group is `pipeline-${{ github.ref }}` with `cancel-in-progress: false`. Build and test jobs have their own per-ref groups with `cancel-in-progress: true`. Publish and deploy jobs never cancel. Deploy's group is `${{ github.workflow }}-deploy`, not tied to a ref, so rollouts run one at a time.
 - **Timeouts.** Every job sets `timeout-minutes`.
-- **Toolchains.** Rust comes from `rust-toolchain.toml` through `actions-rust-lang/setup-rust-toolchain`, with caching on `server`. Node comes from `.nvmrc` through `actions/setup-node` (`node-version-file`), with an npm cache keyed on that package's lockfile.
-- **`check-server`** runs `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` and `cargo test --locked --workspace`.
+- **Toolchains.** Each toolchain's version comes from a version file in the repo, which the setup action reads. Dependency caches are keyed on each package's lockfile, and the server's build cache is scoped to `server`.
+- **`check-server`** runs the server's format check, its linter with warnings as errors, and its tests, all with locked dependencies.
 - **Image builds** use `docker/build-push-action` with Buildx. Images are tagged `localhost/my-app-<name>:test`, exported as `type=docker,dest=/tmp/<name>-image.tar`, and use the GHA cache with one `scope` per image. Each tarball is uploaded as a `<name>-image` artifact with `retention-days: 1`.
-- **`build-client`** runs `node --test scripts/prepare-client.test.mjs`, `npm ci`, lint, the Vitest suite (Browser Mode needs Chromium) and the build. It uploads `client/dist` as the `client-static` artifact. **That tested artifact is what gets released and deployed.** No later job rebuilds the client.
-- **`test-e2e`** needs every build job. It installs the test dependencies, restores Chromium from a cache keyed on the Playwright version, and downloads only `pattern: "*-image"` plus `client-static`. Then it runs `podman load` on each tarball, smoke-checks the server image (`podman run --rm <image> --version`), runs `SKIP_BUILD=1 scripts/pod_up.sh` and runs `npm test` (Vitest) in `test/`. On failure it uploads `test/test-results` (Playwright traces) and `test/.vitest/attachments` (failure screenshots), and it always prints every pod container's logs.
+- **`build-client`** runs the client preparation script's tests, installs dependencies from the lockfile, then runs lint, the client tests (in a real browser) and the build. It uploads `client/dist` as the `client-static` artifact. **That tested artifact is what gets released and deployed.** No later job rebuilds the client.
+- **`test-e2e`** needs every build job. It installs the test dependencies, restores the test browser from a cache keyed on the browser-automation version, and downloads only `pattern: "*-image"` plus `client-static`. Then it runs `podman load` on each tarball, smoke-checks the server image (`podman run --rm <image> --version`), runs `SKIP_BUILD=1 scripts/pod_up.sh` and runs the test suite in `test/` against the pod. On failure it uploads the traces and failure screenshots, and it always prints every pod container's logs.
 - **Publish and deploy** jobs run only when `github.ref == 'refs/heads/main' && github.event_name != 'pull_request'`.
 - **Action versions** are pinned to a major version. Dependabot bumps them, so don't hand-edit them in unrelated PRs.
 
 ## Versioning and releases
 
-- Each component gets its own version from `mucsi96/get-next-version@main`, after checking out with `fetch-depth: 0`. Use `prefix: server` with `src: server`, and `prefix: client` with `src: client`. Versions are plain integers and tags look like `<prefix>-<N>`. Don't use SemVer, versions in `Cargo.toml` or `package.json`, or manual tags to drive releases.
+- Each component gets its own version from `mucsi96/get-next-version@main`, after checking out with `fetch-depth: 0`. Use `prefix: server` with `src: server`, and `prefix: client` with `src: client`. Versions are plain integers and tags look like `<prefix>-<N>`. Don't use SemVer, versions in package manifests, or manual tags to drive releases.
 - `hasNextVersion == 'true'` is the **only** gate for publishing. When nothing changed, the action still outputs the current `version` and `tag`, and deploy uses those.
 - Create releases with `softprops/action-gh-release` using `tag_name: <tag output>`, `target_commitish: ${{ github.sha }}` (the tested commit, even if `main` has moved on) and `generate_release_notes: true`.
 - Each publish job exposes `outputs.version`. Deploy takes `needs.publish-server.outputs.version` directly and never looks up tags itself.
@@ -57,7 +57,7 @@ build-<mock>-image ─┘ (optional)    publish-client ─┴─► deploy
 - The image is `ghcr.io/${{ github.repository }}-server:<version>`. Log in with `docker/login-action` as `github.actor` using `secrets.GITHUB_TOKEN`, with `packages: write` on that job only.
 - Build with `load: true`, smoke-check that exact image (`docker run --rm <image> --version`), and only then `docker push`. **Never build and push in one step.** An image that can't start must never reach GHCR.
 - Set `org.opencontainers.image.source=https://github.com/${{ github.repository }}` as a build label and as a Dockerfile `LABEL`. Make the GHCR package **public** so the cluster can pull it without credentials.
-- In the Dockerfile, the build stage uses the same Rust version as `rust-toolchain.toml` and runs `cargo build --release --locked`. The runtime stage is `gcr.io/distroless/cc-debian12:nonroot` with `USER 65532:65532`, `EXPOSE 8080` and the binary as `ENTRYPOINT`. The binary must support `--version`.
+- In the Dockerfile, the build stage uses the same toolchain version as the repo's version file and builds a release with locked dependencies. The runtime stage is `gcr.io/distroless/cc-debian12:nonroot` with `USER 65532:65532`, `EXPOSE 8080` and the binary as `ENTRYPOINT`. The binary must support `--version`.
 - **One image serves every environment.** The environment is picked at runtime from env vars, so there are no build-time profiles or feature flags per environment. Config files may be baked into the image; secrets never are.
 
 ### Client artifact
@@ -66,10 +66,10 @@ build-<mock>-image ─┘ (optional)    publish-client ─┴─► deploy
 
 ## Hosting
 
-- **API.** The API runs on Kubernetes with the Helm chart `mucsi96/rust-app`, served on the app hostname under `basePath=/api`. The chart runs it as non-root with a read-only root filesystem, dropped capabilities and `/healthz` liveness and readiness probes. `/healthz` reports healthy only after migrations have run, and it checks database access. CPU limits are left unset (`resources.limits.cpu=null`). Memory requests and limits are set, with requests sized from measured idle usage and a comment explaining the numbers.
-- **Database.** The database is PostgreSQL run by the platform, reached through the Key Vault secrets `db-url`, `db-username` and `db-password`. SeaORM migrations run at startup. They must be forward-only for deployed data and must never reseed or overwrite existing rows.
+- **API.** The API runs on Kubernetes with the server's app chart from `mucsi96/k8s-helm-charts` (pinned in `deploy.sh`), served on the app hostname under `basePath=/api`. The chart runs it as non-root with a read-only root filesystem, dropped capabilities and `/healthz` liveness and readiness probes. `/healthz` reports healthy only after migrations have run, and it checks database access. CPU limits are left unset (`resources.limits.cpu=null`). Memory requests and limits are set, with requests sized from measured idle usage and a comment explaining the numbers.
+- **Database.** The database is run by the platform, reached through the Key Vault secrets `db-url`, `db-username` and `db-password`. Migrations run at startup. They must be forward-only for deployed data and must never reseed or overwrite existing rows.
 - **SPA.** The SPA is served from Azure Storage. `index.html` goes in the `$web` container. Every other file goes in the public-read `assets` Blob container, whose CORS rules allow only the app origin with GET, HEAD and OPTIONS. The Helm chart `mucsi96/static-client-app`, with `staticOrigin` set to the storage hostname, authenticates document requests and routes deep links to `index.html`. Production has no client Deployment or container.
-  - Vite uses `base: './'`, so modules, chunks, CSS, fonts and icons load relative to their own location in Blob storage. The document's base stays `/`.
+  - The client build uses relative asset URLs (`./`), so modules, chunks, CSS, fonts and icons load relative to their own location in Blob storage. The document's base stays `/`.
   - `scripts/prepare-client.mjs` rewrites only the `<script>`/`<link>` URLs in `index.html` to absolute Blob URLs with `crossorigin="anonymous"`. It also points the `id`, `start_url` and `scope` fields of the web manifest at the app origin. It never changes the bundles.
 - **Auth.** The platform's oauth2-proxy (Microsoft Entra) owns login and HttpOnly sessions. Both charts receive `auth` from the `.auth` field of the `forward-auth-config` Key Vault secret.
   - The API still validates the JWT signature, issuer, audience, expiry/not-before, scope and role on every request.
@@ -91,7 +91,7 @@ Key Vault secrets that deploy reads:
 The `deploy` job needs the publish jobs, has `permissions: id-token: write, contents: read`, and runs these steps:
 
 1. Run `azure/login` with OIDC.
-2. Run `node scripts/prepare-client.mjs client-static client-publish "$assets_base_url" "https://$hostname"`.
+2. Run `scripts/prepare-client.mjs` with `client-static client-publish "$assets_base_url" "https://$hostname"`.
 3. Inside `azure/cli`, using `--auth-mode login`, do these in order:
    - `delete-batch` on `$web`, then on `assets`;
    - `upload-batch` the assets with `Cache-Control: public, max-age=31536000, immutable`;
@@ -118,11 +118,11 @@ Release names, the namespace and the workload-identity service account in the te
 
 ## Local development and E2E
 
-- **Tooling.** No Nix, no `flake.nix` and no `.envrc`. Developers install the tools on their own system: rustup, Node, Podman, and jq, kubectl, helm and az for deployment work. Versions are pinned in the repo: Rust in `rust-toolchain.toml` (rustup picks it up automatically) and Node in `.nvmrc`, which CI uses as well.
-- **Dependency script.** `scripts/install_dependencies.sh` installs each package's dependencies and the Chromium build used by Vitest's Playwright provider (`npx playwright install chromium`).
+- **Tooling.** No Nix, no `flake.nix` and no `.envrc`. Developers install the tools on their own system: each component's toolchain, Podman, and jq, kubectl, helm and az for deployment work. Toolchain versions are pinned in version files in the repo, which CI uses as well.
+- **Dependency script.** `scripts/install_dependencies.sh` installs each package's dependencies and the browser the tests drive.
 - **Test pod.** `test/test-pod.yaml` is a single Podman pod. Every container in it has a probe. It contains:
   - Traefik, the only entry point, on host port 8150;
-  - PostgreSQL;
+  - the database;
   - the server image;
   - mocks: OIDC via `ghcr.io/mucsi96/mock-oidc-provider`, plus one mock per external API;
   - stock nginx serving `client/dist`, mounted read-only.
@@ -134,8 +134,7 @@ Release names, the namespace and the workload-identity service account in the te
 ## Housekeeping
 
 - **Dependabot.** One `multi-ecosystem-group` named `all-dependencies` runs weekly on Monday at 06:00 Europe/Budapest, labelled `dependencies`, with commit prefix `chore` and major versions included. It covers:
-  - `cargo` for `/server`;
-  - `npm` for each package directory, with `versioning-strategy: increase`;
+  - each component's package ecosystem for its directories, with `versioning-strategy: increase` where the ecosystem supports it;
   - `docker` for the Dockerfiles and mock images, and for the test pod with an explicit `allow` list;
   - `github-actions`.
 
