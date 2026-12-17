@@ -2,7 +2,7 @@
 
 An [agent skill](https://agentskills.io) for CI, hosting, versioning and deployment of full-stack apps. It assumes:
 
-- a Rust API in `server/`;
+- a Rust API in `server/` (Actix Web on Tokio, Diesel on PostgreSQL, Serde);
 - a static React + Vite SPA in `client/`.
 
 The skill sets the rules and ships templates you can copy:
