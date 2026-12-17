@@ -1,6 +1,6 @@
 ---
 name: delivery
-description: CI, hosting, versioning and deployment contract for full-stack apps with a Rust API, a static React/Vite SPA and an optional browser extension, shipped with GitHub Actions to GHCR, Kubernetes (Helm) and Azure Storage. Use when adding or changing anything under .github/ (workflows, Dependabot), scripts/ (deploy, kubeconfig, pod, install, client preparation), Dockerfiles, rust-toolchain.toml, .nvmrc, the Podman test pod, Helm releases, Azure Storage static hosting, Key Vault secrets, release tags or image publishing. Also use when setting up a deployable component (server, client, Chrome extension) for the first time, and when reviewing a PR for build, release or deploy regressions.
+description: CI, hosting, versioning and deployment contract for full-stack apps with a Rust API, a static React/Vite SPA and an optional browser extension, shipped with GitHub Actions to GHCR, Kubernetes (Helm) and Azure Storage. Use when adding or changing anything under .github/ (workflows, Dependabot), scripts/ (deploy, kubeconfig, pod, install, client preparation), Dockerfiles, rust-toolchain.toml, .nvmrc, the Podman test pod, the end-to-end suite in test/, Helm releases, Azure Storage static hosting, Key Vault secrets, release tags or image publishing. Also use when setting up a deployable component (server, client, Chrome extension) for the first time, and when reviewing a PR for build, release or deploy regressions.
 ---
 
 # Delivery
@@ -12,7 +12,6 @@ Ready-to-copy starting points live in `templates/` next to this file. Copy them,
 | File in the repo | Template |
 | --- | --- |
 | `.github/workflows/pipeline.yml` | `templates/pipeline.yml` |
-| `.github/workflows/pages.yml` | `templates/pages.yml` |
 | `.github/dependabot.yml` | `templates/dependabot.yml` |
 | `server/Dockerfile` | `templates/server.Dockerfile` |
 | `scripts/deploy.sh` | `templates/deploy.sh` |
@@ -44,7 +43,7 @@ build-<mock>-image ─┘ (optional)    publish-extension  ┘ (optional; releas
 - **Image builds** use `docker/build-push-action` with Buildx. Images are tagged `localhost/my-app-<name>:test`, exported as `type=docker,dest=/tmp/<name>-image.tar`, and use the GHA cache with one `scope` per image. Each tarball is uploaded as a `<name>-image` artifact with `retention-days: 1`.
 - **`build-client`** runs `node --test scripts/prepare-client.test.mjs`, `npm ci`, lint, the Vitest suite (Browser Mode needs Chromium) and the build. It uploads `client/dist` as the `client-static` artifact. **That tested artifact is what gets released and deployed.** No later job rebuilds the client.
 - **`build-extension`** (optional) does the same for `extension/`: `npm ci`, lint, tests, build. It uploads the unpacked build as `extension-build`.
-- **`test-e2e`** needs every build job. It installs the test dependencies, restores Chromium from a cache keyed on the Playwright version, and downloads only `pattern: "*-image"` plus `client-static`. Then it runs `podman load` on each tarball, smoke-checks the server image (`podman run --rm <image> --version`), runs `SKIP_BUILD=1 scripts/pod_up.sh` and runs `npx playwright test`. On failure it uploads `test/test-results`, and it always prints every pod container's logs.
+- **`test-e2e`** needs every build job. It installs the test dependencies, restores Chromium from a cache keyed on the Playwright version, and downloads only `pattern: "*-image"` plus `client-static`. Then it runs `podman load` on each tarball, smoke-checks the server image (`podman run --rm <image> --version`), runs `SKIP_BUILD=1 scripts/pod_up.sh` and runs `npm test` (Vitest) in `test/`. On failure it uploads `test/test-results` (Playwright traces) and `test/.vitest/attachments` (failure screenshots), and it always prints every pod container's logs.
 - **Publish and deploy** jobs run only when `github.ref == 'refs/heads/main' && github.event_name != 'pull_request'`.
 - **Action versions** are pinned to a major version. Dependabot bumps them, so don't hand-edit them in unrelated PRs.
 
@@ -123,7 +122,7 @@ Release names, the namespace and the workload-identity service account in the te
 ## Local development and E2E
 
 - **Tooling.** No Nix, no `flake.nix` and no `.envrc`. Developers install the tools on their own system: rustup, Node, Podman, and jq, kubectl, helm and az for deployment work. Versions are pinned in the repo: Rust in `rust-toolchain.toml` (rustup picks it up automatically) and Node in `.nvmrc`, which CI uses as well.
-- **Dependency script.** `scripts/install_dependencies.sh` installs each package's dependencies and Playwright's Chromium.
+- **Dependency script.** `scripts/install_dependencies.sh` installs each package's dependencies and the Chromium build used by Vitest's Playwright provider (`npx playwright install chromium`).
 - **Test pod.** `test/test-pod.yaml` is a single Podman pod. Every container in it has a probe. It contains:
   - Traefik, the only entry point, on host port 8150;
   - PostgreSQL;
@@ -133,7 +132,7 @@ Release names, the namespace and the workload-identity service account in the te
 
   Traefik routes `/api` to the server and SPA documents to `/index.html` with `no-store`, the same way the gateway does in production.
 - **Pod scripts.** `scripts/pod_up.sh` builds the images in parallel (skipped when `SKIP_BUILD=1`) and runs `podman kube play`. It then waits for each container with `podman healthcheck run` and exits with that container's logs if it stops. `scripts/pod_down.sh` runs `podman kube down`.
-- **Identity in tests.** Playwright fixtures mock the gateway's identity headers and profile. Don't run oauth2-proxy or Redis locally. The API still verifies real JWTs issued by the mock.
+- **Identity in tests.** Test fixtures mock the gateway's identity headers and profile. Don't run oauth2-proxy or Redis locally. The API still verifies real JWTs issued by the mock.
 
 ## Housekeeping
 
@@ -144,7 +143,6 @@ Release names, the namespace and the workload-identity service account in the te
   - `github-actions`.
 
   Use Dependabot only, not Renovate.
-- **Pages.** `.github/workflows/pages.yml` publishes the last two weeks of commit subjects and the diff to GitHub Pages, on pushes to `main` and every Monday.
 
 ## Review checklist
 
