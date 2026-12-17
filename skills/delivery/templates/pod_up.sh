@@ -11,17 +11,13 @@ else
   echo "Building images and client..."
   podman build -t localhost/my-app-server:test "$PROJECT_DIR/server" &
   server_build=$!
-  rm -rf "$PROJECT_DIR/client/dist"
-  podman build --output "type=local,dest=$PROJECT_DIR/client/dist" "$PROJECT_DIR/client" &
+  (cd "$PROJECT_DIR/client" && npm ci && npm run build) &
   client_build=$!
-  podman build -t localhost/my-app-e2e:test "$PROJECT_DIR/test" &
-  e2e_build=$!
   # Optional: one build per mock of an external API.
   podman build -t localhost/my-app-mock:test "$PROJECT_DIR/test/mock_server" &
   mock_build=$!
   wait "$server_build"
   wait "$client_build"
-  wait "$e2e_build"
   wait "$mock_build"
 fi
 

@@ -39,22 +39,19 @@ CLIENT_ORIGIN=$(jq -er '.hostname | select(test("^[a-z0-9.-]+\\.web\\.core\\.win
 echo "Updating Helm repositories..."
 helm repo add mucsi96 https://mucsi96.github.io/k8s-helm-charts --force-update
 
-# Look charts and versions up in https://mucsi96.github.io/k8s-helm-charts/index.yaml.
-# SERVER_CHART is the app chart that matches the server's runtime.
-serverChart=SERVER_CHART
-serverChartVersion=SERVER_CHART_VERSION
+# Look versions up in https://mucsi96.github.io/k8s-helm-charts/index.yaml.
+serverChartVersion=7.0.0
 staticClientAppChartVersion=5.0.0
 
 helm status "$AUTH_RELEASE" --namespace "$NAMESPACE" >/dev/null
-helm show chart "mucsi96/$serverChart" --version "$serverChartVersion" >/dev/null
+helm show chart mucsi96/rust-app --version "$serverChartVersion" >/dev/null
 helm show chart mucsi96/static-client-app --version "$staticClientAppChartVersion" >/dev/null
 
-echo "Deploying server: $SERVER_IMAGE using $serverChart chart $serverChartVersion"
+echo "Deploying server: $SERVER_IMAGE using rust-app chart $serverChartVersion"
 
 # No CPU limit: on a small node it only throttles startup. The memory request
 # is sized from the measured idle working set; the limit bounds the process.
-# Replace these numbers with the server's measured values.
-helm upgrade "$SERVER_RELEASE_NAME" "mucsi96/$serverChart" \
+helm upgrade "$SERVER_RELEASE_NAME" mucsi96/rust-app \
     --install \
     --reset-values \
     --namespace "$NAMESPACE" \
