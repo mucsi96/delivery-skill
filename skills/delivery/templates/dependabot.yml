@@ -14,31 +14,34 @@ multi-ecosystem-groups:
       include: scope
 
 updates:
-  - package-ecosystem: cargo
-    directory: /server
-    patterns: ["*"]
-    multi-ecosystem-group: all-dependencies
-  # List only the package directories the repo has.
-  - package-ecosystem: npm
+  # One entry per package ecosystem the components use, each listing only the
+  # directories that use it. Replace PACKAGE_ECOSYSTEM with Dependabot's name for
+  # it, and add versioning-strategy: increase where the ecosystem supports it.
+  - package-ecosystem: PACKAGE_ECOSYSTEM
     directories:
+      - /server
       - /client
       - /test
       - /test/mock_server
     patterns: ["*"]
     multi-ecosystem-group: all-dependencies
-    versioning-strategy: increase
+  # Base images, which also pin each component's toolchain.
   - package-ecosystem: docker
     directories:
       - /server
+      - /client
       - /test/mock_server
     patterns: ["*"]
     multi-ecosystem-group: all-dependencies
+  # /test holds both the test pod and the end-to-end image, so its images are
+  # listed explicitly.
   - package-ecosystem: docker
     directory: /test
     patterns: ["*"]
     multi-ecosystem-group: all-dependencies
     allow:
       - dependency-name: "*mock-oidc-provider"
+      - dependency-name: "TEST_IMAGE"
   - package-ecosystem: github-actions
     directory: /
     patterns: ["*"]
