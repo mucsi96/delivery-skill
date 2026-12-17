@@ -19,7 +19,7 @@ Ready-to-copy starting points live in `templates/` next to this file. Copy them,
 | `scripts/prepare-client.mjs` (+ `.test.mjs`) | `templates/prepare-client.mjs`, `templates/prepare-client.test.mjs` |
 | `scripts/pod_up.sh`, `scripts/pod_down.sh` | `templates/pod_up.sh`, `templates/pod_down.sh` |
 | `test/traefik.yaml`, `test/traefik-routes.yaml` | `templates/traefik.yaml`, `templates/traefik-routes.yaml` |
-| `test/` end-to-end suite (`package.json`, `vitest.config.ts`, `commands.ts`, `app.ts`, `auth.ts`, `global-setup.ts`, `tsconfig.json`, `.gitignore`, `tests/`) | `templates/e2e/` |
+| `test/` end-to-end suite (`package.json`, `vitest.config.ts`, `commands.ts`, `app.ts`, `auth.ts`, `tsconfig.json`, `.gitignore`) | `templates/e2e/` |
 
 Before you pin a Helm chart version, look it up in `https://mucsi96.github.io/k8s-helm-charts/index.yaml`. Don't guess.
 When a requirement isn't covered here, choose the smallest extension that fits these patterns and explain it in the PR. Don't build a second mechanism next to an existing one.
@@ -137,7 +137,7 @@ Release names, the namespace and the workload-identity service account in the te
 
 ### E2E suite: `test/`
 
-End-to-end tests use **Vitest** with **Browser Mode** and the **Playwright provider** (`@vitest/browser-playwright`), the same runner the client's component tests use. Don't add `@playwright/test`, `playwright.config.ts` or `npx playwright test`. Playwright is only the browser driver behind Vitest. Start from `templates/e2e/`.
+End-to-end tests use **Vitest** with **Browser Mode** and the **Playwright provider** (`@vitest/browser-playwright`), the same runner the client's component tests use. Don't add `@playwright/test`, `playwright.config.ts` or `npx playwright test`. Playwright is only the browser driver behind Vitest. Start from `templates/e2e/`. It holds only the harness; the tests themselves are written for the app.
 
 - **Two projects in `test/vitest.config.ts`.**
   - `api` (`tests/**/*.api.test.ts`, Node environment) covers the HTTP contract with `fetch`: status codes, auth, CSRF and cache headers, deep-link and missing-asset handling.
@@ -145,7 +145,7 @@ End-to-end tests use **Vitest** with **Browser Mode** and the **Playwright provi
 - **Opening the app.** Vitest runs the test inside the browser, so the app can't replace the test page. `openApp(path)` from `app.ts` loads `http://localhost:8150<path>` into a full-size iframe and returns `page.frameLocator(...)`. Query and act through that locator (`app.getByRole(...)`, `expect.element(...)`), the same way as in component tests.
 - **Cross-origin iframe.** The app's origin differs from the Vitest server's, and `expect.element` can't read a cross-origin frame. The `ui` project therefore launches Chromium with `--disable-web-security`. Keep this flag in the test config only. Cookies still work because both origins are on `localhost`, the same site.
 - **Node-side work goes in browser commands** (`commands.ts`, registered through `browser.commands`, typed in `app.ts`): network routes on the Playwright `BrowserContext`, reading cookies (including HttpOnly ones), fetching tokens from the mock OIDC provider, and seeding or cleaning the database. Never ship SQL, tokens or secrets to the browser bundle. Don't use the command context's `page` to navigate; that's the Vitest orchestrator.
-- **Isolation.** `fileParallelism: false`, because every file shares one pod and database. Vitest reuses one browser context per run, so each `ui` test resets its data and calls `signIn` (or `signOut`) in `beforeEach` and doesn't rely on state from earlier tests. `global-setup.ts` seeds what all tests need.
+- **Isolation.** `fileParallelism: false`, because every file shares one pod and database. Vitest reuses one browser context per run, so each `ui` test resets its data and calls `signIn` (or `signOut`) in `beforeEach` and doesn't rely on state from earlier tests. Data seeding shared by all tests goes in a Vitest `globalSetup` file; per-test seeding goes in a browser command.
 - **CI behaviour.** `retry: 2` and `allowOnly: false` on CI. `browser.trace` is `retain-on-failure` into `test-results/traces`, and Vitest writes failure screenshots to `.vitest/attachments`. Open traces with `npx playwright show-trace`.
 - **Locators.** Prefer `getByRole` and `getByLabelText`. Use `getByTestId` only when nothing user-visible identifies the element.
 

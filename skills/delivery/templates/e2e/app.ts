@@ -8,15 +8,12 @@ declare module 'vitest/browser' {
     signIn(user?: { email: string; name: string }): Promise<void>;
     signOut(): Promise<void>;
     appCookies(): Promise<Cookie[]>;
-    resetData(): Promise<void>;
   }
 }
 
 // Vitest runs the test itself inside the browser, so the app can't replace the
 // test page. It's loaded into a full-size iframe instead, and the returned
-// FrameLocator is used like `page`:
-//   const app = await openApp('/');
-//   await expect.element(app.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+// FrameLocator is used like `page`.
 export async function openApp(path = '/') {
   document.body.replaceChildren();
   const iframe = document.createElement('iframe');

@@ -10,7 +10,6 @@ const ci = !!process.env.CI;
 //   an iframe (see app.ts) and driven with Vitest locators.
 export default defineConfig({
   test: {
-    globalSetup: ['./global-setup.ts'],
     // The tests share one database and one pod.
     fileParallelism: false,
     retry: ci ? 2 : 0,

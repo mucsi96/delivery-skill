@@ -34,11 +34,4 @@ const appCookies: BrowserCommand<[]> = async ctx => {
   return ctx.context.cookies(APP_URL);
 };
 
-// Add one command per piece of test data the UI tests need, e.g. a fixed
-// greeting row. Keep the SQL here, in Node, never in the browser bundle.
-const resetData: BrowserCommand<[]> = async () => {
-  // await cleanupDbRecords();
-  // await insertGreeting('World', 'Welcome!');
-};
-
-export const commands = { signIn, signOut, appCookies, resetData };
+export const commands = { signIn, signOut, appCookies };
