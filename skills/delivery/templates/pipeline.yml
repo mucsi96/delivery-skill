@@ -161,6 +161,7 @@ jobs:
       - name: Install dependencies
         working-directory: test
         run: npm ci
+      # Vitest Browser Mode drives Chromium through the Playwright provider.
       - name: Restore Playwright browsers
         id: playwright-cache
         uses: actions/cache@v6
@@ -197,15 +198,19 @@ jobs:
         env:
           SKIP_BUILD: "1"
         run: scripts/pod_up.sh
-      - name: Run Playwright tests
+      - name: Run end-to-end tests
         working-directory: test
-        run: npx playwright test
+        run: npm test
+      # Playwright traces of failed UI tests, and Vitest's failure screenshots.
       - name: Upload test artifacts
         uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: test-results
-          path: test/test-results
+          include-hidden-files: true
+          path: |
+            test/test-results
+            test/.vitest/attachments
       - name: Collect pod logs
         if: always()
         run: |
