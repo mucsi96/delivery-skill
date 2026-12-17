@@ -132,21 +132,7 @@ Release names, the namespace and the workload-identity service account in the te
 
   Traefik routes `/api` to the server and SPA documents to `/index.html` with `no-store`, the same way the gateway does in production.
 - **Pod scripts.** `scripts/pod_up.sh` builds the images in parallel (skipped when `SKIP_BUILD=1`) and runs `podman kube play`. It then waits for each container with `podman healthcheck run` and exits with that container's logs if it stops. `scripts/pod_down.sh` runs `podman kube down`.
-- **Identity in tests.** A browser command mocks the gateway's identity: it adds a bearer token to `/api` requests and answers `/oauth2/userinfo`. Don't run oauth2-proxy or Redis locally. The API still verifies real JWTs issued by the mock.
-
-### E2E suite: `test/`
-
-End-to-end tests use **Vitest** with **Browser Mode** and the **Playwright provider** (`@vitest/browser-playwright`), the same runner the client's component tests use. Don't add `@playwright/test`, `playwright.config.ts` or `npx playwright test`. Playwright is only the browser driver behind Vitest.
-
-- **Two Vitest projects in `test/`.**
-  - `api` (`tests/**/*.api.test.ts`, Node environment) covers the HTTP contract with `fetch`: status codes, auth, CSRF and cache headers, deep-link and missing-asset handling.
-  - `ui` (`tests/**/*.ui.test.ts`, Browser Mode, headless Chromium) covers user journeys.
-- **Opening the app.** Vitest runs the test inside the browser, so the app can't replace the test page. A small helper loads `http://localhost:8150<path>` into a full-size iframe and returns `page.frameLocator(...)`. Query and act through that locator (`app.getByRole(...)`, `expect.element(...)`), the same way as in component tests.
-- **Cross-origin iframe.** The app's origin differs from the Vitest server's, and `expect.element` can't read a cross-origin frame. The `ui` project therefore launches Chromium with `--disable-web-security`. Keep this flag in the test config only. Cookies still work because both origins are on `localhost`, the same site.
-- **Node-side work goes in browser commands** (registered through `browser.commands` and typed by augmenting `BrowserCommands` in `vitest/browser`): network routes on the Playwright `BrowserContext`, reading cookies (including HttpOnly ones), fetching tokens from the mock OIDC provider, and seeding or cleaning the database. Never ship SQL, tokens or secrets to the browser bundle. Don't use the command context's `page` to navigate; that's the Vitest orchestrator.
-- **Isolation.** `fileParallelism: false`, because every file shares one pod and database. Vitest reuses one browser context per run, so each `ui` test resets its data and sets its identity in `beforeEach` and doesn't rely on state from earlier tests. Data seeding shared by all tests goes in a Vitest `globalSetup` file; per-test seeding goes in a browser command.
-- **CI behaviour.** `retry: 2` and `allowOnly: false` on CI. `browser.trace` is `retain-on-failure` into `test-results/traces`, and Vitest writes failure screenshots to `.vitest/attachments`. Open traces with `npx playwright show-trace`.
-- **Locators.** Prefer `getByRole` and `getByLabelText`. Use `getByTestId` only when nothing user-visible identifies the element.
+- **Identity in tests.** Test fixtures mock the gateway's identity headers and profile. Don't run oauth2-proxy or Redis locally. The API still verifies real JWTs issued by the mock.
 
 ## Housekeeping
 
@@ -168,5 +154,4 @@ When a PR touches delivery files, check:
 - [ ] Images are numbered or pinned by digest, carry the source label, and are smoke-checked before push. They contain no secrets and have no per-environment builds.
 - [ ] Permissions are minimal and set per job, Azure access uses OIDC only, and there are no long-lived credentials.
 - [ ] The static upload order is: delete both containers, upload assets, then upload index last with `no-store`.
-- [ ] E2E tests use Vitest Browser Mode with the Playwright provider, not `@playwright/test`. `--disable-web-security` appears only in the `ui` project's launch options.
 - [ ] Helm runs `--install --reset-values --wait`, uses pinned chart versions that exist in the chart index, and takes `auth` from `forward-auth-config`.
