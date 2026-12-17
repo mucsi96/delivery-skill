@@ -3,8 +3,7 @@
 An [agent skill](https://agentskills.io) for CI, hosting, versioning and deployment of full-stack apps. It assumes:
 
 - a Rust API in `server/`;
-- a static React + Vite SPA in `client/`;
-- optionally, a Chrome MV3 extension in `extension/`.
+- a static React + Vite SPA in `client/`.
 
 The skill sets the rules and ships templates you can copy:
 

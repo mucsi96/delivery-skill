@@ -1,11 +1,11 @@
 ---
 name: delivery
-description: CI, hosting, versioning and deployment contract for full-stack apps with a Rust API, a static React/Vite SPA and an optional browser extension, shipped with GitHub Actions to GHCR, Kubernetes (Helm) and Azure Storage. Use when adding or changing anything under .github/ (workflows, Dependabot), scripts/ (deploy, kubeconfig, pod, install, client preparation), Dockerfiles, rust-toolchain.toml, .nvmrc, the Podman test pod, the end-to-end suite in test/, Helm releases, Azure Storage static hosting, Key Vault secrets, release tags or image publishing. Also use when setting up a deployable component (server, client, Chrome extension) for the first time, and when reviewing a PR for build, release or deploy regressions.
+description: CI, hosting, versioning and deployment contract for full-stack apps with a Rust API, a static React/Vite SPA, shipped with GitHub Actions to GHCR, Kubernetes (Helm) and Azure Storage. Use when adding or changing anything under .github/ (workflows, Dependabot), scripts/ (deploy, kubeconfig, pod, install, client preparation), Dockerfiles, rust-toolchain.toml, .nvmrc, the Podman test pod, the end-to-end suite in test/, Helm releases, Azure Storage static hosting, Key Vault secrets, release tags or image publishing. Also use when setting up a deployable component (server, client) for the first time, and when reviewing a PR for build, release or deploy regressions.
 ---
 
 # Delivery
 
-This skill is the complete contract for how an app is built, tested, versioned, hosted and deployed. The deployable parts are a Rust/Tokio API in `server/`, a React + Vite SPA in `client/`, and optionally a Chrome MV3 extension in `extension/`. Parts marked *optional* apply only when the repo has that component.
+This skill is the complete contract for how an app is built, tested, versioned, hosted and deployed. The deployable parts are a Rust/Tokio API in `server/`, and a React + Vite SPA in `client/`. Parts marked *optional* apply only when the repo has that component.
 
 Ready-to-copy starting points live in `templates/` next to this file. Copy them, replace the placeholder `my-app` with the repository name and `OWNER` with the GitHub owner, fill in the parts that depend on the code (binary name, env vars, mocks), delete optional parts the repo doesn't have, and keep every rule below. Don't write delivery files from scratch.
 
@@ -30,9 +30,8 @@ A single workflow named `Pipeline` runs on pushes to `main`, on `pull_request` a
 ```
 check-server ───────┐
 build-server-image ─┤
-build-client ───────┼─► test-e2e ─► publish-server ────┐
-build-extension ────┤ (optional)    publish-client ────┼─► deploy
-build-<mock>-image ─┘ (optional)    publish-extension  ┘ (optional; release only, not deployed)
+build-client ───────┼─► test-e2e ─► publish-server ─┐
+build-<mock>-image ─┘ (optional)    publish-client ─┴─► deploy
 ```
 
 - **Permissions.** The workflow sets `permissions: contents: read`. A job adds more only when it needs it: `packages: write` and `contents: write` to publish, `id-token: write` to deploy.
@@ -42,14 +41,13 @@ build-<mock>-image ─┘ (optional)    publish-extension  ┘ (optional; releas
 - **`check-server`** runs `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` and `cargo test --locked --workspace`.
 - **Image builds** use `docker/build-push-action` with Buildx. Images are tagged `localhost/my-app-<name>:test`, exported as `type=docker,dest=/tmp/<name>-image.tar`, and use the GHA cache with one `scope` per image. Each tarball is uploaded as a `<name>-image` artifact with `retention-days: 1`.
 - **`build-client`** runs `node --test scripts/prepare-client.test.mjs`, `npm ci`, lint, the Vitest suite (Browser Mode needs Chromium) and the build. It uploads `client/dist` as the `client-static` artifact. **That tested artifact is what gets released and deployed.** No later job rebuilds the client.
-- **`build-extension`** (optional) does the same for `extension/`: `npm ci`, lint, tests, build. It uploads the unpacked build as `extension-build`.
 - **`test-e2e`** needs every build job. It installs the test dependencies, restores Chromium from a cache keyed on the Playwright version, and downloads only `pattern: "*-image"` plus `client-static`. Then it runs `podman load` on each tarball, smoke-checks the server image (`podman run --rm <image> --version`), runs `SKIP_BUILD=1 scripts/pod_up.sh` and runs `npm test` (Vitest) in `test/`. On failure it uploads `test/test-results` (Playwright traces) and `test/.vitest/attachments` (failure screenshots), and it always prints every pod container's logs.
 - **Publish and deploy** jobs run only when `github.ref == 'refs/heads/main' && github.event_name != 'pull_request'`.
 - **Action versions** are pinned to a major version. Dependabot bumps them, so don't hand-edit them in unrelated PRs.
 
 ## Versioning and releases
 
-- Each component gets its own version from `mucsi96/get-next-version@main`, after checking out with `fetch-depth: 0`. Use `prefix: server` with `src: server`, `prefix: client` with `src: client`, and, if there is an extension, `prefix: extension` with `src: extension`. Versions are plain integers and tags look like `<prefix>-<N>`. Don't use SemVer, versions in `Cargo.toml` or `package.json`, or manual tags to drive releases.
+- Each component gets its own version from `mucsi96/get-next-version@main`, after checking out with `fetch-depth: 0`. Use `prefix: server` with `src: server`, and `prefix: client` with `src: client`. Versions are plain integers and tags look like `<prefix>-<N>`. Don't use SemVer, versions in `Cargo.toml` or `package.json`, or manual tags to drive releases.
 - `hasNextVersion == 'true'` is the **only** gate for publishing. When nothing changed, the action still outputs the current `version` and `tag`, and deploy uses those.
 - Create releases with `softprops/action-gh-release` using `tag_name: <tag output>`, `target_commitish: ${{ github.sha }}` (the tested commit, even if `main` has moved on) and `generate_release_notes: true`.
 - Each publish job exposes `outputs.version`. Deploy takes `needs.publish-server.outputs.version` directly and never looks up tags itself.
@@ -62,10 +60,9 @@ build-<mock>-image ─┘ (optional)    publish-extension  ┘ (optional; releas
 - In the Dockerfile, the build stage uses the same Rust version as `rust-toolchain.toml` and runs `cargo build --release --locked`. The runtime stage is `gcr.io/distroless/cc-debian12:nonroot` with `USER 65532:65532`, `EXPOSE 8080` and the binary as `ENTRYPOINT`. The binary must support `--version`.
 - **One image serves every environment.** The environment is picked at runtime from env vars, so there are no build-time profiles or feature flags per environment. Config files may be baked into the image; secrets never are.
 
-### Client and extension artifacts
+### Client artifact
 
 - `publish-client` downloads the tested `client-static`, tars it into `client-static.tar.gz` and attaches it to the `client-<N>` release. The client has no Dockerfile and no image.
-- `publish-extension` (optional) zips the tested `extension-build` into `extension.zip` and attaches it to the `extension-<N>` release. Publishing to the Chrome Web Store isn't part of the pipeline; it needs a separate, explicit decision.
 
 ## Hosting
 
