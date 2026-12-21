@@ -66,7 +66,7 @@ build-<mock>-image ─┘ (optional)    publish-client ─┴─► deploy
 
 ## Hosting
 
-- **API.** The API runs on Kubernetes with the server's app chart from `mucsi96/k8s-helm-charts` (pinned in `deploy.sh`), served on the app hostname under `basePath=/api`. The chart runs it as non-root with a read-only root filesystem, dropped capabilities and `/healthz` liveness and readiness probes. `/healthz` reports healthy only after migrations have run, and it checks database access. CPU limits are left unset (`resources.limits.cpu=null`). Memory requests and limits are set, with requests sized from measured idle usage and a comment explaining the numbers.
+- **API.** The API runs on Kubernetes with the server's app chart from `mucsi96/k8s-helm-charts` (pinned in `deploy.sh`), served on the app hostname under `/api`. The chart always routes `PathPrefix /api` to the server without rewriting the path, so the server serves its public endpoints under `/api` itself. Paths outside `/api`, such as `/healthz`, are reachable only from inside the cluster. Never set `basePath`; the chart fails the render if it is set. The chart runs it as non-root with a read-only root filesystem, dropped capabilities and `/healthz` liveness and readiness probes. `/healthz` reports healthy only after migrations have run, and it checks database access. CPU limits are left unset (`resources.limits.cpu=null`). Memory requests and limits are set, with requests sized from measured idle usage and a comment explaining the numbers.
 - **Database.** The database is run by the platform, reached through the Key Vault secrets `db-url`, `db-username` and `db-password`. Migrations run at startup. They must be forward-only for deployed data and must never reseed or overwrite existing rows.
 - **SPA.** The SPA is served from Azure Storage. `index.html` goes in the `$web` container. Every other file goes in the public-read `assets` Blob container, whose CORS rules allow only the app origin with GET, HEAD and OPTIONS. The Helm chart `mucsi96/static-client-app`, with `staticOrigin` set to the storage hostname, authenticates document requests and routes deep links to `index.html`. Production has no client Deployment or container.
   - The client build uses relative asset URLs (`./`), so modules, chunks, CSS, fonts and icons load relative to their own location in Blob storage. The document's base stays `/`.
@@ -111,7 +111,7 @@ The `deploy` job needs the publish jobs, has `permissions: id-token: write, cont
   - Pin chart versions in variables.
   - Before upgrading, run `helm status` on the auth release and `helm show chart` on each pinned chart.
 - **Upgrades.** Every release uses `helm upgrade --install --reset-values --wait`.
-- **API release values.** The API release sets `--set-string image=...`, `host`, `basePath=/api`, `--set-json auth=...`, `clientId`, `serviceAccountName` and `env.AZURE_KEYVAULT_ENDPOINT`, plus its resources.
+- **API release values.** The API release sets `--set-string image=...`, `host`, `--set-json auth=...`, `clientId`, `serviceAccountName` and `env.AZURE_KEYVAULT_ENDPOINT`, plus its resources.
 - **Client release values.** The client release passes only `staticOrigin`, `host` and `auth`.
 
 Release names, the namespace and the workload-identity service account in the template must match what the platform's infrastructure created for the app. Confirm them before the first deploy.
